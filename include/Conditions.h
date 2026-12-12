@@ -3,9 +3,21 @@
 
 namespace Conditions
 {
+	enum class ConditionCategory : std::uint8_t
+	{
+		kNone,
+		kBasic,
+		kGlobal,
+		kMultiLevel,
+
+		kTotal
+	};
+
 	enum class ConditionType : std::uint8_t
 	{
 		kNone,
+
+		// Basic
 		kAll,
 		kPlayer,
 		kNPC,
@@ -16,71 +28,52 @@ namespace Conditions
 		kKeyword,
 		kSex,
 		kLevel,
-		kCommanded,
+
+		// Global
 		kFollowerCount,
 
-		kTotal
-	};
-
-	inline constexpr std::array ConditionNames{
-		"None"sv,
-		"All"sv,
-		"Player"sv,
-		"NPC"sv,
-		"Follower"sv,
-		"ID"sv,
-		"Race"sv,
-		"Faction"sv,
-		"Keyword"sv,
-		"Sex"sv,
-		"Level"sv,
-		"Commanded"sv,
-		"FollowerCount"sv
-	};
-	static_assert(ConditionNames.size() == static_cast<std::size_t>(ConditionType::kTotal));
-
-	inline constexpr std::string_view GetConditionTypeName(const ConditionType a_type)
-	{
-		return ConditionNames.at(static_cast<int>(a_type));
-	}
-
-	template <typename T>
-	constexpr ConditionType GetConditionType(const T& a_str)
-	{
-		const auto it = std::find(ConditionNames.begin(), ConditionNames.end(), a_str);
-		return it == ConditionNames.end() ? ConditionType::kNone : static_cast<ConditionType>(std::distance(ConditionNames.begin(), it));
-	}
-
-	enum class SubConditionType : std::uint8_t
-	{
-		kNone,
-		kAll,
-		kPlayer,
-		kNPC,
-		kFollower,
+		// Multi-level
+		kCommanded,
 
 		kTotal
 	};
 
-	inline constexpr std::array SubConditionNames{
-		"None"sv,
-		"All"sv,
-		"Player"sv,
-		"NPC"sv,
-		"Follower"sv
-	};
-	static_assert(SubConditionNames.size() == static_cast<std::size_t>(SubConditionType::kTotal));
+	inline constexpr auto ConditionTypeInfos = std::to_array<std::pair<std::string_view, ConditionCategory>>({
+		{ "None"sv, ConditionCategory::kNone },
+		{ "All"sv, ConditionCategory::kBasic },
+		{ "Player"sv, ConditionCategory::kBasic },
+		{ "NPC"sv, ConditionCategory::kBasic },
+		{ "Follower"sv, ConditionCategory::kBasic },
+		{ "ID"sv, ConditionCategory::kBasic },
+		{ "Race"sv, ConditionCategory::kBasic },
+		{ "Faction"sv, ConditionCategory::kBasic },
+		{ "Keyword"sv, ConditionCategory::kBasic },
+		{ "Sex"sv, ConditionCategory::kBasic },
+		{ "Level"sv, ConditionCategory::kBasic },
+		{ "FollowerCount"sv, ConditionCategory::kGlobal },
+		{ "Commanded"sv, ConditionCategory::kMultiLevel }
+	});
+	static_assert(ConditionTypeInfos.size() == static_cast<std::size_t>(ConditionType::kTotal));
 
-	inline constexpr std::string_view GetSubConditionTypeName(const SubConditionType a_type)
+	inline constexpr ConditionCategory GetConditionCategory(ConditionType a_type)
 	{
-		return SubConditionNames.at(static_cast<int>(a_type));
+		const auto index = static_cast<std::size_t>(a_type);
+		return index < ConditionTypeInfos.size() ? ConditionTypeInfos[index].second : ConditionCategory::kNone;
 	}
 
-	template <typename T>
-	constexpr SubConditionType GetSubConditionType(const T& a_str)
+	inline constexpr ConditionType GetConditionType(std::string_view a_str)
 	{
-		const auto it = std::find(SubConditionNames.begin(), SubConditionNames.end(), a_str);
-		return it == SubConditionNames.end() ? SubConditionType::kNone : static_cast<SubConditionType>(std::distance(SubConditionNames.begin(), it));
+		for (std::size_t i = 0; i < ConditionTypeInfos.size(); ++i) {
+			if (ConditionTypeInfos[i].first == a_str) {
+				return static_cast<ConditionType>(i);
+			}
+		}
+		return ConditionType::kNone;
+	}
+
+	inline constexpr std::string_view GetConditionTypeName(ConditionType a_type)
+	{
+		return ConditionTypeInfos.at(static_cast<std::size_t>(a_type)).first;
 	}
 
 	template <typename T>
@@ -103,9 +96,10 @@ namespace Conditions
 	struct Condition
 	{
 		ConditionType type{ ConditionType::kNone };
-		SubConditionType subType{ SubConditionType::kNone };
+		ConditionType subType{ ConditionType::kNone };
 		std::string value;
 		bool negated{ false };
+		bool subNegated{ false };
 
 		RE::TESForm* formValue{ nullptr };
 		RE::TESFaction* factionValue{ nullptr };
