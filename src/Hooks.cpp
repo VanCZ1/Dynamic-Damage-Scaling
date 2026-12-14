@@ -27,7 +27,7 @@ namespace Hooks
 		static inline REL::Relocation<decltype(Thunk)> originalFunction;
 	};
 
-	class ArrowDamage
+	class ProjectileDamage
 	{
 	public:
 		static void Install()
@@ -50,7 +50,7 @@ namespace Hooks
 		static inline REL::Relocation<decltype(Thunk)> originalFunction;
 	};
 
-	class AbstractDamage
+	class LowCombatDamage
 	{
 	public:
 		static void Install()
@@ -199,7 +199,7 @@ namespace Hooks
 	void Install()
 	{
 		// This could be all types of damage
-		// Hit damage includes trap, melee, arrow, abstract, explosion, collision
+		// Hit damage includes trap, melee, projectile, low combat, explosion, collision
 		// These and other direct modifications to actorValue are not damage caused by other actors
 		/*REL::Relocation<std::uintptr_t> moveFallDamage{ RELOCATION_ID(36973, 37998), REL::VariantOffset(0xCE, 0xC7, 0xCE) };
 		REL::Relocation<std::uintptr_t> ragdollFallDamage{ RELOCATION_ID(36346, 37336), REL::VariantOffset(0x53, 0x53, 0x53) };
@@ -210,8 +210,8 @@ namespace Hooks
 		logger::info("Installing hooks...");
 		SKSE::AllocTrampoline(112);
 		MeleeDamage::Install();
-		ArrowDamage::Install();
-		AbstractDamage::Install();
+		ProjectileDamage::Install();
+		LowCombatDamage::Install();
 		ExplosionDamage::Install();
 		CollisionDamage::Install();
 		MagicDamage::Install();
