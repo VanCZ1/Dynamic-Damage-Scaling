@@ -19,6 +19,8 @@ struct ScalingConfig
 	std::string fileName;
 	std::vector<ScalingRule> rules;
 
+	bool hasZeroScaling{ false };
+
 	std::string displayName;
 };
 
@@ -47,9 +49,10 @@ public:
 	}
 
 	float GetScaling(const RE::Actor* a_source, const RE::Actor* a_target) const;
+	bool IsZeroScaling(const RE::Actor* a_source, const RE::Actor* a_target) const;
 
 private:
-	void ParseConfigs();
+	std::vector<ScalingConfig> ParseConfigs();
 	ScalingConfig ParseSingleConfig(const std::filesystem::path& a_filePath);
 	void SortConfigs();
 

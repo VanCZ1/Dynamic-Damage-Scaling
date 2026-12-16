@@ -1,6 +1,6 @@
 #include "Configs.h"
-#include "Parser.h"
 #include "ConditionCache.h"
+#include "Parser.h"
 
 namespace
 {
@@ -96,6 +96,26 @@ namespace
 			}
 		}
 	}
+
+	void CacheZeroScaling(ScalingConfig& a_config)
+	{
+		a_config.hasZeroScaling = std::ranges::any_of(a_config.rules, [](const auto& rule) {
+			return rule.scaling == 0.0f;
+		});
+	}
+
+	const ScalingRule* FindMatchingRule(const ScalingConfig& a_config, const RE::Actor* a_source, const RE::Actor* a_target)
+	{
+		// For the same file: Only the last scaling will be applied
+		for (const auto& rule : std::views::reverse(a_config.rules)) {
+			if (Conditions::MatchConditions(rule.source, a_source) &&
+				Conditions::MatchConditions(rule.target, a_target)) {
+				return &rule;
+			}
+		}
+
+		return nullptr;
+	}
 }
 
 void Configs::Save()
@@ -112,20 +132,24 @@ void Configs::Save()
 
 void Configs::Load()
 {
-	std::unique_lock lock(configMutex);
-
-	ParseConfigs();
-	SortConfigs();
+	auto configs = ParseConfigs();
+	{
+		std::unique_lock lock(configMutex);
+		scalingConfigs.swap(configs);
+		SortConfigs();
+	}
 
 	logger::info("All configs loaded.");
 }
 
 void Configs::Reload()
 {
-	std::unique_lock lock(configMutex);
-
-	ParseConfigs();
-	SortConfigs();
+	auto configs = ParseConfigs();
+	{
+		std::unique_lock lock(configMutex);
+		scalingConfigs.swap(configs);
+		SortConfigs();
+	}
 
 	logger::info("All configs reloaded.");
 }
@@ -158,24 +182,27 @@ void Configs::SaveConfigFile(const ScalingConfig& a_config)
 
 void Configs::LoadConfigFile(std::string_view a_fileName)
 {
-	std::unique_lock lock(configMutex);
-
-	std::erase_if(scalingConfigs, [&](const ScalingConfig& config) {
-		return config.fileName == a_fileName;
-	});
+	std::optional<ScalingConfig> config;
 
 	const std::filesystem::path filePath = std::filesystem::path(configFolder) / a_fileName;
-	if (!std::filesystem::exists(filePath)) {
+	if (std::filesystem::exists(filePath)) {
+		config = ParseSingleConfig(filePath);
+	} else {
 		logger::warn("File not found: {}", a_fileName);
-		SortConfigs();
-		return;
 	}
 
-	auto config = ParseSingleConfig(filePath);
-	scalingConfigs.push_back(std::move(config));
-	SortConfigs();
+	std::unique_lock lock(configMutex);
 
-	logger::info("File loaded: {}", a_fileName);
+	std::erase_if(scalingConfigs, [&](const ScalingConfig& entry) {
+		return entry.fileName == a_fileName;
+	});
+
+	if (config) {
+		scalingConfigs.push_back(std::move(*config));
+		logger::info("File loaded: {}", a_fileName);
+	}
+
+	SortConfigs();
 }
 
 void Configs::DeleteConfigFile(std::string_view a_fileName)
@@ -192,11 +219,12 @@ void Configs::DeleteConfigFile(std::string_view a_fileName)
 
 void Configs::AddConfig(ScalingConfig a_config)
 {
-	std::unique_lock lock(configMutex);
-
 	for (auto& rule : a_config.rules) {
 		CacheRuleDisplay(rule);
 	}
+	CacheZeroScaling(a_config);
+
+	std::unique_lock lock(configMutex);
 	scalingConfigs.push_back(std::move(a_config));
 }
 
@@ -230,21 +258,17 @@ ScalingConfig Configs::GetConfig(std::size_t a_index) const
 
 float Configs::GetScaling(const RE::Actor* a_source, const RE::Actor* a_target) const
 {
-	std::shared_lock lock(configMutex);
-
-	// For the same file: Only the last scaling will be applied
-	// For different files: All scaling will be multiplied
 	ConditionCache::Reset();
 	float result = 1.0f;
+
+	std::shared_lock lock(configMutex);
+
+	// For different files: All scaling will be multiplied
 	for (const auto& config : scalingConfigs) {
-		for (auto rule = config.rules.rbegin(); rule != config.rules.rend(); ++rule) {
-			if (Conditions::MatchConditions(rule->source, a_source) &&
-				Conditions::MatchConditions(rule->target, a_target)) {
-				result *= rule->scaling;
-				if (result == 0.0f) {
-					return result;
-				}
-				break;
+		if (const auto rule = FindMatchingRule(config, a_source, a_target)) {
+			result *= rule->scaling;
+			if (result == 0.0f) {
+				return result;
 			}
 		}
 	}
@@ -252,14 +276,33 @@ float Configs::GetScaling(const RE::Actor* a_source, const RE::Actor* a_target) 
 	return std::clamp(result, kScalingMin, kScalingMax);
 }
 
-void Configs::ParseConfigs()
+bool Configs::IsZeroScaling(const RE::Actor* a_source, const RE::Actor* a_target) const
 {
-	scalingConfigs.clear();
+	ConditionCache::Reset();
+
+	std::shared_lock lock(configMutex);
+	for (const auto& config : scalingConfigs) {
+		if (!config.hasZeroScaling) {
+			continue;
+		}
+
+		const auto rule = FindMatchingRule(config, a_source, a_target);
+		if (rule && rule->scaling == 0.0f) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+std::vector<ScalingConfig> Configs::ParseConfigs()
+{
+	std::vector<ScalingConfig> configs;
 
 	const std::filesystem::path folder(configFolder);
 	if (!std::filesystem::exists(folder)) {
 		logger::warn("Configs folder not found: {}", configFolder);
-		return;
+		return configs;
 	}
 
 	try {
@@ -272,11 +315,13 @@ void Configs::ParseConfigs()
 			}
 
 			auto config = ParseSingleConfig(entry.path());
-			scalingConfigs.push_back(std::move(config));
+			configs.push_back(std::move(config));
 		}
 	} catch (const std::exception& e) {
 		logger::error("Failed to parse: {}, {}", configFolder, e.what());
 	}
+
+	return configs;
 }
 
 ScalingConfig Configs::ParseSingleConfig(const std::filesystem::path& a_filePath)
@@ -312,6 +357,8 @@ ScalingConfig Configs::ParseSingleConfig(const std::filesystem::path& a_filePath
 				logger::error("Skipping error rule: {}:{}, {}", config.fileName, value, e.what());
 			}
 		}
+
+		CacheZeroScaling(config);
 	}
 
 	return config;

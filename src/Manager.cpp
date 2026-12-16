@@ -65,11 +65,6 @@ namespace Manager
 			return false;
 		}
 
-		auto scaling = Configs::GetSingleton()->GetScaling(a_source, a_target);
-		if (scaling == 0.0f) {
-			return true;
-		}
-
-		return false;
+		return Configs::GetSingleton()->IsZeroScaling(a_source, a_target);
 	}
 }
